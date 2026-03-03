@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KrishiVardhan Dashboard</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body{
+  margin:0;
+  font-family:Poppins,sans-serif;
+  color:white;
+  background:
+  linear-gradient(rgba(0,0,0,0.65),rgba(0,0,0,0.75)),
+  url("https://images.unsplash.com/photo-1500382017468-9049fed747ef")
+  no-repeat center center/cover;
+  background-attachment:fixed;
+}
+
+.navbar{
+  background:rgba(25,25,60,0.9);
+  padding:15px 30px;
+  font-size:22px;
+  font-weight:bold;
+}
+
+.navbar button{
+  float:right;
+  margin-left:10px;
+  padding:6px 12px;
+  background:#ff6b6b;
+  border:none;
+  color:white;
+  border-radius:4px;
+  cursor:pointer;
+}
+
+.container{ padding:30px; }
+.hidden{ display:none; }
+
+.section{
+  background:rgba(20,20,40,0.55);
+  padding:25px;
+  border-radius:12px;
+  margin-bottom:30px;
+  backdrop-filter:blur(12px);
+}
+
+.chart-row{
+  display:flex;
+  justify-content:space-around;
+  flex-wrap:wrap;
+}
+
+.chart-container{ width:260px; }
+
+table{
+  width:100%;
+  border-collapse:collapse;
+  margin-top:10px;
+}
+
+table th, table td{
+  padding:10px;
+  border-bottom:1px solid rgba(255,255,255,0.2);
+  text-align:center;
+}
+
+.badge{
+  padding:5px 10px;
+  border-radius:12px;
+  font-size:12px;
+}
+
+.healthy{ background:#2ecc71; }
+.moderate{ background:#f1c40f; color:black; }
+.critical{ background:#e74c3c; }
+
+button.action{
+  padding:6px 10px;
+  border-radius:4px;
+  border:none;
+  cursor:pointer;
+  color:white;
+}
+
+.btn-blue{ background:#3498db; }
+.btn-green{ background:#2ecc71; }
+.btn-red{ background:#e74c3c; }
+
+input,select{
+  padding:8px;
+  margin:8px;
+  border-radius:5px;
+  border:none;
+}
+
+.log-entry{
+  margin-top:10px;
+  padding:10px;
+  border-radius:8px;
+  background:rgba(255,255,255,0.08);
+}
+</style>
+</head>
+
+<body>
+
+<div class="navbar">
+KrishiVardhan
+<button onclick="logout()">Logout</button>
+<button onclick="showTab('dashboard')">Dashboard</button>
+<button onclick="showTab('calendar')">Calendar</button>
+<button onclick="showTab('addCrop')">Add Field</button>
+</div>
+
+<div class="container">
+
+<!-- DASHBOARD -->
+<div id="dashboard">
+  <div class="section">
+    <h3>Field Analytics</h3>
+    <div class="chart-row">
+      <div class="chart-container"><canvas id="pieChart"></canvas></div>
+      <div class="chart-container"><canvas id="barChart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h3>Field Details</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Field</th>
+          <th>Crop</th>
+          <th>Health</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="fieldTable"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ADD FIELD -->
+<div id="addCrop" class="hidden">
+  <div class="section">
+    <h3>Add New Field</h3>
+    <input type="text" id="fieldName" placeholder="Field Name">
+    <input type="text" id="cropName" placeholder="Crop Name">
+    <button class="action btn-green" onclick="addField()">Add Field</button>
+  </div>
+</div>
+
+<!-- CALENDAR -->
+<div id="calendar" class="hidden">
+  <div class="section">
+    <h3>Activity Tracker</h3>
+
+    <input type="date" id="activityDate">
+    <select id="fieldSelect"></select>
+
+    <button class="action btn-blue" onclick="logActivity('Irrigation')">💧 Irrigation</button>
+    <button class="action btn-green" onclick="logActivity('Fertilization')">🌱 Fertilization</button>
+    <button class="action btn-red" onclick="logActivity('Pest Inspection')">🐛 Pest Inspection</button>
+
+    <h4>Activity Log</h4>
+    <div id="activityLog"></div>
+  </div>
+</div>
+
+</div>
+
+<script>
+
+/* ================= AUTH ================= */
+
+const token = localStorage.getItem("token");
+
+if(!token){
+  window.location="login.html";
+}
+
+async function loadUserData(){
+  const res = await fetch("/api/dashboard",{
+    headers:{ "Authorization": token }
+  });
+
+  if(res.status===401){
+    localStorage.removeItem("token");
+    window.location="login.html";
+    return;
+  }
+
+  const user = await res.json();
+
+  if(user.fields && user.fields.length){
+    fields = user.fields;
+  }
+
+  updateCharts();
+}
+
+function logout(){
+  localStorage.removeItem("token");
+  window.location="login.html";
+}
+
+/* ================= DATA ================= */
+
+let fields = [
+  { name:"Field A", crop:"Wheat", health:85 },
+  { name:"Field B", crop:"Corn", health:70 },
+  { name:"Field C", crop:"Rice", health:45 }
+];
+
+let pieChart, barChart;
+
+/* ================= UI FUNCTIONS ================= */
+
+function getStatus(health){
+  if(health>=75) return {text:"Healthy",class:"healthy",color:"#2ecc71"};
+  if(health>=50) return {text:"Moderate",class:"moderate",color:"#f1c40f"};
+  return {text:"Critical",class:"critical",color:"#e74c3c"};
+}
+
+function showTab(tab){
+  ["dashboard","calendar","addCrop"].forEach(id =>
+    document.getElementById(id).classList.add("hidden")
+  );
+  document.getElementById(tab).classList.remove("hidden");
+  updateFieldDropdown();
+}
+
+function updateCharts(){
+  const labels = fields.map(f=>f.name);
+  const data = fields.map(f=>f.health);
+  const colors = fields.map(f=>getStatus(f.health).color);
+
+  if(pieChart) pieChart.destroy();
+  if(barChart) barChart.destroy();
+
+  pieChart = new Chart(document.getElementById("pieChart"),{
+    type:"pie",
+    data:{labels,datasets:[{data,backgroundColor:colors}]}
+  });
+
+  barChart = new Chart(document.getElementById("barChart"),{
+    type:"bar",
+    data:{labels,datasets:[{label:"Health %",data,backgroundColor:colors}]},
+    options:{scales:{y:{beginAtZero:true,max:100}}}
+  });
+
+  renderTable();
+}
+
+function renderTable(){
+  let table=document.getElementById("fieldTable");
+  table.innerHTML="";
+  fields.forEach(field=>{
+    const status=getStatus(field.health);
+    table.innerHTML+=`
+      <tr>
+        <td>${field.name}</td>
+        <td>${field.crop}</td>
+        <td>${field.health}%</td>
+        <td><span class="badge ${status.class}">${status.text}</span></td>
+      </tr>`;
+  });
+}
+
+function addField(){
+  const name=document.getElementById("fieldName").value.trim();
+  const crop=document.getElementById("cropName").value.trim();
+
+  if(!name || !crop){
+    alert("Fill all fields");
+    return;
+  }
+
+  fields.push({name,crop,health:75});
+  document.getElementById("fieldName").value="";
+  document.getElementById("cropName").value="";
+  updateCharts();
+  updateFieldDropdown();
+}
+
+function updateFieldDropdown(){
+  const select=document.getElementById("fieldSelect");
+  select.innerHTML="";
+  fields.forEach((field,index)=>{
+    select.innerHTML+=`<option value="${index}">${field.name}</option>`;
+  });
+}
+
+/* ================= ACTIVITY ================= */
+
+function logActivity(type){
+  const date=document.getElementById("activityDate").value;
+  const fieldIndex=document.getElementById("fieldSelect").value;
+  const logDiv=document.getElementById("activityLog");
+
+  if(!date){
+    alert("Select date first");
+    return;
+  }
+
+  let field=fields[fieldIndex];
+  let message="";
+  let color="#fff";
+
+  if(type==="Irrigation"){
+    field.health=Math.min(field.health+5,100);
+    message="💧 Irrigated successfully.";
+    color="#3498db";
+  }
+
+  if(type==="Fertilization"){
+    field.health=Math.min(field.health+7,100);
+    message="🌱 Fertilization completed.";
+    color="#2ecc71";
+  }
+
+  if(type==="Pest Inspection"){
+    let pestFound=Math.random()<0.6;
+    if(pestFound){
+      let percent=Math.floor(Math.random()*30)+5;
+      field.health=Math.max(field.health-percent,0);
+      message=`🐛 Pest infestation ${percent}%`;
+      color="#e74c3c";
+    }else{
+      message="🐛 No pests found.";
+      color="#2ecc71";
+    }
+  }
+
+  const entry=document.createElement("div");
+  entry.className="log-entry";
+  entry.style.borderLeft=`5px solid ${color}`;
+  entry.innerHTML=`<strong>${date}</strong> — <b>${field.name}</b> — ${message}`;
+
+  logDiv.prepend(entry);
+  updateCharts();
+}
+
+/* ================= INIT ================= */
+
+updateFieldDropdown();
+loadUserData();
+
+</script>
+
+</body>
+</html>
